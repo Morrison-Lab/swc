@@ -90,6 +90,8 @@ Link only public pages, and nothing that names a student.
 WWU has no public syllabus archive, so the list is built by hand.
 The first rows come from faculty course sites that are public and list no students,
 and from the sample syllabi WesternOnline publishes for its self-paced courses.
+To pick up new terms on Branko Ćurgus's [past-course page](https://faculty.curgus.wwu.edu/PastCourses.html),
+run `python3 scraper/curgus.py` (add `--write` to append the missing rows).
 Instructors can make a Canvas syllabus page public, but few do and nothing lists them.
 Each course's card and page also link to the WWU Bookstore's textbook lookup
 and to a [Suggest a syllabus link](https://github.com/Morrison-Lab/swc/issues/new?template=syllabus.yml) issue form, filled in with the course;
