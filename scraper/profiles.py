@@ -8,11 +8,13 @@ chss.wwu.edu/sociology/people/seth-feinberg. The address scheme differs from
 site to site, so this script reads the names, not the addresses.
 
 It starts from the university's department directory
-(www.wwu.edu/department-directory), opens each department site and the
-people pages its menu links to, and keeps every same-site link whose text
-reads as a person's name ("Amy Anderson, PhD"). It writes them to
+(www.wwu.edu/department-directory), opens each department site (following a
+department that moved to a site of its own, as EECE did to eece.wwu.edu) and
+the people pages its menu links to, and keeps every link on the same host
+whose text reads as a person's name ("Amy Anderson, PhD"). It writes them to
 data/raw/profiles.json as [name, url] pairs; build.py links an instructor
-page to a profile whose name matches the instructor's Banner name.
+page to a profile whose name matches the instructor's Banner name,
+preferring the page on their own department's site.
 
 Only the pages' public names and addresses are kept: no e-mail addresses,
 phone numbers or photos.
@@ -91,6 +93,17 @@ def roots(page: str) -> list[str]:
     return sorted(out)
 
 
+def moved_to(url: str) -> str:
+    """The site root a redirect landed on, if it is a WWU department site of
+    its own (eece.wwu.edu), else ""."""
+    p = urlsplit(url)
+    host = p.hostname or ""
+    if (p.scheme == "https" and host.endswith(".wwu.edu") and host != "www.wwu.edu"
+            and p.path.strip("/") == ""):
+        return f"https://{host}/"
+    return ""
+
+
 def inside(url: str, root: str) -> bool:
     return url.startswith(root)
 
@@ -105,18 +118,39 @@ def main() -> None:
     if not directory:
         sys.exit(f"could not read {DIRECTORY}")
     found: dict[str, str] = {}  # url -> name
-    for root in roots(directory):
+    queue = roots(directory)
+    seen = set(queue)
+    read: set[str] = set()  # people pages already read, from another root
+    for root in queue:
         home_url, home = site.get(root)
-        if not home or not inside(home_url, root.rstrip("/")):
-            continue  # gone, or redirected to another site
+        if not home:
+            continue
+        if not inside(home_url, root.rstrip("/")):
+            # A department that moved to a site of its own: the directory's
+            # engineeringdesign.wwu.edu/electrical-and-computer-engineering
+            # now redirects to eece.wwu.edu. Read the new site in its place.
+            moved = moved_to(home_url)
+            if moved and moved not in seen:
+                seen.add(moved)
+                queue.append(moved)
+            continue
+        # People pages and profiles may sit anywhere on the department's host,
+        # not only under its folder: cfpa.wwu.edu/music lists its faculty at
+        # cfpa.wwu.edu/directory/music, with profiles at cfpa.wwu.edu/people/.
+        host = urlsplit(root).hostname
         lists = {}
         for href, label in LINK.findall(home):
-            url = urljoin(home_url, html.unescape(href))
+            url = urljoin(home_url, html.unescape(href)).split("#")[0]
             label = text(label)
-            if (PEOPLE_MENU.search(label) and not NOT_PEOPLE.search(label + " " + url)
-                    and inside(url, root) and url.rstrip("/") != home_url.rstrip("/")
-                    and url not in lists and len(lists) < MAX_LIST_PAGES):
+            # Judge the address below the department's folder only, so that
+            # chss.wwu.edu/health-human-development isn't taken for a page
+            # about "development".
+            rest = url[len(root):] if inside(url, root) else urlsplit(url).path
+            if (PEOPLE_MENU.search(label) and not NOT_PEOPLE.search(label + " " + rest)
+                    and urlsplit(url).hostname == host and url.rstrip("/") != home_url.rstrip("/")
+                    and url not in lists and url not in read and len(lists) < MAX_LIST_PAGES):
                 lists[url] = None
+        read.update(lists)
         n = 0
         for url in lists:
             final, page = site.get(url)
@@ -125,7 +159,7 @@ def main() -> None:
             for href, label in LINK.findall(page):
                 m = NAME.match(text(label))
                 target = urljoin(final, html.unescape(href)).split("?")[0]
-                if (m and inside(target, root) and target.rstrip("/") not in
+                if (m and urlsplit(target).hostname == host and target.rstrip("/") not in
                         (final.rstrip("/"), root.rstrip("/")) and target not in lists):
                     found.setdefault(target, m.group(1))
                     n += 1

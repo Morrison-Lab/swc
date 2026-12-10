@@ -20,8 +20,9 @@ import json
 import re
 import sys
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from crosslist import link_courses
 from pages import write_pages
@@ -62,30 +63,74 @@ def name_words(name: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", plain.replace("'", "").replace("\u2019", ""))
 
 
-def match_profiles(names: set[str], profiles: list[list[str]]) -> dict[str, str]:
+def profile_site(url: str) -> str:
+    """The site a profile page belongs to: 'chss.wwu.edu/psychology' for
+    chss.wwu.edu/psychology/people/x, 'cs.wwu.edu' for cs.wwu.edu/ahmeds."""
+    p = urlsplit(url)
+    segs = [s for s in p.path.split("/") if s]
+    return f"{p.hostname}/{segs[0]}" if len(segs) > 1 else p.hostname or ""
+
+
+def match_profiles(taught: dict[str, Counter], profiles: list[list[str]]) -> dict[str, str]:
     """Banner names ('Last, First Middle') -> a profile page (profiles.py).
 
-    A profile matches when its name starts with the instructor's first name
-    and ends with their whole last name, ignoring degrees and middle names:
-    'Noguchi, Kimihiro' is 'Kimihiro Noguchi, PhD'. Of several pages for one
-    person (a department's and a college's), the shortest address wins.
+    `taught` counts each instructor's sections by subject. A profile matches
+    when its name starts with the instructor's first name and ends with their
+    whole last name, ignoring degrees and middle names: 'Noguchi, Kimihiro' is
+    'Kimihiro Noguchi, PhD'.
+
+    Many people have pages on several sites: their department's, and a
+    research center's or a college office's (Todd Morton is on eece.wwu.edu
+    and energy.wwu.edu). The department's page wins. Which site is a
+    subject's department comes from the data: the site where the most of the
+    subject's instructors have pages (EECE's on eece.wwu.edu, PSY's on
+    chss.wwu.edu/psychology). Each page scores by the instructor's sections
+    in each subject times that subject's instructors on its site; ties go to
+    the shorter address.
     """
-    index = defaultdict(set)  # (first, last word) -> urls
+    index = defaultdict(set)  # last word -> (words, url)
     for name, url in profiles:
         w = name_words(name)
         if len(w) >= 2:
-            index[w[0], w[-1]].add((tuple(w), url))
-    out = {}
-    for name in names:
+            index[w[-1]].add((tuple(w), url))
+
+    def candidates(name: str, same_first) -> set[tuple[tuple, str]]:
         last, _, rest = name.partition(",")
-        first, last = name_words(rest)[:1], name_words(last)
+        first, last = name_words(rest)[:1], tuple(name_words(last))
         if not first or not last:
+            return set()
+        return {(w, url) for w, url in index[last[-1]]
+                if w[-len(last):] == last and len(w) > len(last) and same_first(first[0], w[0])}
+
+    hits = {}
+    for name in taught:
+        if urls := sorted({url for _, url in candidates(name, str.__eq__)}):
+            hits[name] = urls
+    votes = defaultdict(Counter)  # subject -> site -> instructors with a page there
+    for name, urls in hits.items():
+        for subj in taught[name]:
+            votes[subj].update({profile_site(u) for u in urls})
+
+    # Banner often shows a short first name where the department page has
+    # the full one: 'Fitzpatrick, Tim' is 'Timothy Fitzpatrick, MM' on
+    # cfpa.wwu.edu. Accept one name starting with the other only on the site
+    # of the instructor's own department (their most-taught subject's), and
+    # only when one person there fits.
+    def shortened(a: str, b: str) -> bool:
+        return min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a))
+    for name in taught.keys() - hits.keys():
+        subj = taught[name].most_common(1)[0][0]
+        if not votes[subj]:
             continue
-        hits = sorted((url for w, url in index[first[0], last[-1]]
-                       if w[-len(last):] == tuple(last) and len(w) > len(last)),
-                      key=lambda u: (len(u), u))
-        if hits:
-            out[name] = hits[0]
+        home = votes[subj].most_common(1)[0][0]
+        found = {(w, url) for w, url in candidates(name, shortened) if profile_site(url) == home}
+        if len({w for w, _ in found}) == 1:
+            hits[name] = sorted(url for _, url in found)
+    out = {}
+    for name, urls in hits.items():
+        subjects = taught[name].items()
+        out[name] = min(urls, key=lambda u: (
+            -sum(n * votes[subj][profile_site(u)] for subj, n in subjects), len(u), u))
     return out
 
 
@@ -193,8 +238,12 @@ def main() -> None:
     add_requisites(courses, load(RAW / "requisites.json", {}))
 
     ordered = sorted(courses.values(), key=lambda c: (c["subj"], c["num"]))
-    instructors = {i for c in ordered for s in c["sections"] for i in s["instr"]}
-    profiles = match_profiles(instructors, load(RAW / "profiles.json", []))
+    taught = defaultdict(Counter)  # instructor -> sections by subject
+    for c in ordered:
+        for s in c["sections"]:
+            for i in s["instr"]:
+                taught[i][c["subj"]] += 1
+    profiles = match_profiles(taught, load(RAW / "profiles.json", []))
     out = {
         "terms": [{"code": c, "name": term_names.get(c, c)}
                   for c in loaded_terms],
