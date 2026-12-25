@@ -38,9 +38,13 @@ A graduate student who is the instructor of record still appears, as on WWU's ow
 pip install requests
 python3 scraper/scrape.py      # sections, catalog, descriptions, requisites -> data/raw/
 python3 scraper/profiles.py    # instructors' profile pages -> data/raw/profiles.json (optional)
-python3 scraper/build.py       # -> site/data/courses.json and graph.json, site/course/, site/instructor/
+python3 scraper/build.py       # -> site/data/, site/course/, site/instructor/
 python3 -m http.server -d site 8000
 ```
+
+The search page downloads `site/data/search.json`, then one file from `site/data/detail/` for each subject
+in which someone opens a course.
+`site/data/courses.json` holds all the data in one file, for other uses.
 
 Course descriptions are fetched one at a time, with a pause between requests, and cached in
 `data/raw/descriptions.json`, which is committed, so a run fetches only courses missing from it.
