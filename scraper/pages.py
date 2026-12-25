@@ -151,7 +151,7 @@ LEADS_DEPTH = 3  # what a course leads to fans out fast
 
 
 def tree(root: str, children, label, link, depth: int, short=None, *, anchor: str,
-         also: str, converge: bool = False, open_levels: int = 99, count: str = "") -> str:
+         also: str, fold: str, converge: bool = False, open_levels: int = 99) -> str:
     """A foldable nested list of the courses within `depth` steps of `root`.
 
     Courses form a graph, not a tree: two branches can lead to the same
@@ -161,9 +161,11 @@ def tree(root: str, children, label, link, depth: int, short=None, *, anchor: st
     branches arrives. Its other parents list it with short() (label() if not
     given) and a link to that place, and the expanded entry names them after
     `also` ("also requires ..."), so the branches can be seen converging.
-    A course with branches of its own is a <details> element, open on the
-    first `open_levels` levels, its label followed by `count` with the
-    number of branches filled in; `anchor` prefixes the entries' ids.
+    A course's branches sit in a <details> element below its label, open on
+    the first `open_levels` levels, whose summary is `fold` with the course
+    and the number of branches filled in. The label stays out of the summary,
+    because it holds links and a screen reader may not offer those inside a
+    summary. `anchor` prefixes the entries' ids.
     """
     short = short or label
     # Breadth-first out to `depth`; every edge out of a course short of the
@@ -221,9 +223,10 @@ def tree(root: str, children, label, link, depth: int, short=None, *, anchor: st
                     if others else "")
             sub_list = walk(k, level + 1)
             if sub_list:
-                n = f' <small>({count.format(len(out[k]))})</small>' if count else ""
-                items.append(f'<li id="{ident(k)}"><details{" open" if level <= open_levels else ""}>'
-                             f"<summary>{label(k)}{n}{note}</summary>{sub_list}</details></li>")
+                said = fold.format(course=e(k), n=len(out[k]))
+                items.append(f'<li id="{ident(k)}">{label(k)}{note}'
+                             f'<details{" open" if level <= open_levels else ""}>'
+                             f"<summary>{said}</summary>{sub_list}</details></li>")
             else:
                 more = (" <small>(continues on its page)</small>"
                         if steps[k] >= depth and children(k) else "")
@@ -356,9 +359,9 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
             parts.append(f'    <p class="reqs">{requisite_text(c["pre"], page_link)}</p>')
             parts.append(f'    <details class="req-tree"><summary>Prerequisite tree</summary>'
                          f'<p><small>Each course\'s own prerequisites, down to the first courses in the chain. '
-                         f'Click a course\'s arrow to fold or unfold its branch. A course that several '
+                         f'Click the line under a course to fold or unfold its branch. A course that several '
                          f'branches need is listed in full once, where it is first reached, and linked from the others.</small></p>'
-                         f'{tree(c["id"], needed, needs, named, TREE_DEPTH, titled, anchor="pre", also="also a prerequisite for")}</details>')
+                         f'{tree(c["id"], needed, needs, named, TREE_DEPTH, titled, anchor="pre", also="also a prerequisite for", fold="Prerequisites of {course} ({n})")}</details>')
         else:
             parts.append(f'    <p class="no-reqs">{"None that Banner enforces." if c["preTerm"] else "Not downloaded from Banner yet."}</p>')
         if c["co"]:
@@ -379,8 +382,8 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
                          f'<p><small>Courses that list it, under any of its cross-listed codes at the same level, as a prerequisite, then the courses that list those, out to {LEADS_DEPTH} steps away. '
                          f'Where branches converge, a course is listed in full once, under the last of its '
                          f'prerequisites to arrive, with the others it also requires named beneath it. '
-                         f'Click a course\'s arrow to unfold its branch.</small></p>'
-                         f'{tree(c["id"], leads, titled, named, LEADS_DEPTH, anchor="post", also="also requires", converge=True, open_levels=0, count="leads to {}")}</details>')
+                         f'Click the line under a course to unfold its branch.</small></p>'
+                         f'{tree(c["id"], leads, titled, named, LEADS_DEPTH, anchor="post", also="also requires", fold="What {course} leads to ({n})", converge=True, open_levels=0)}</details>')
         else:
             parts.append('    <p class="no-reqs">No course lists it as a prerequisite.</p>')
         if graph_ids(c):
