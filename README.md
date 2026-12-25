@@ -61,11 +61,13 @@ Run it by hand from the Actions tab, optionally with a `since` term code to load
 
 Downloaded terms carry over between runs in the Actions cache, not in git.
 GitHub drops caches unused for 7 days,
-so each run on `main` also saves every term in one archive on the
+so each successful run on `main` also saves every term in one archive on the
 [`section-history` release](https://github.com/Morrison-Lab/swc/releases/tag/section-history), which keeps the last three.
 The next run starts by adding any term the cache lacks from the newest archive (`scraper/history.py`),
-so an evicted cache costs nothing and past terms are never downloaded twice.
-To drop a term for good, delete it from both.
+so an evicted cache does not send the scraper back to Banner for past terms.
+A run that fails saves neither, so repeat a hand-started `since` run that failed.
+To drop terms older than the default window, delete the `course-raw-` caches and every archive on the release;
+the next run then downloads the window again.
 If a term's new download has under half the sections of the cached copy,
 the scraper keeps the old copy, finishes the other terms, and then fails the run,
 so a truncated schedule is never published.
@@ -111,7 +113,7 @@ a suggestion becomes a row here once someone checks the page.
 - [`scraper/crosslist.py`](scraper/crosslist.py): links the codes one course is listed under, cross-listed (ENRG 482 and ESCI 482) or taught at two levels (GEOL 497T and 597T), from Banner's cross-list groups and sections that share an instructor and meeting times; search shows each such course once, and its card and page say where else it is listed
 - [`scraper/pages.py`](scraper/pages.py): writes a static page per course (its prerequisites and corequisites, the courses that require it, each as a list, a foldable tree and a graph, every section it has had in the listed terms, and who taught it) and per instructor (every section they taught in those terms, in one table that `site/sections.js` sorts by any column and can combine over terms and/or courses, and a link to their WWU profile when `profiles.py` found one), plus an instructor list;
   instructors are matched by the name Banner shows;
-  it also writes `site/data/graph.json`, each course's title, page and the courses on either side of it, for the graph
+  it also writes `site/data/graph.json`, each course's title, page, the courses on either side of it and its cross-listed codes, for the graph
 - [`tests/`](tests/): offline tests of the scripts above; run `python3 -m pytest tests` (needs `pip install pytest requests`)
 - [`site/`](site/): static page (`index.html`, `app.js`, `style.css`) searching the index in the browser with [MiniSearch](https://lucaong.github.io/minisearch/);
   `multiselect.js`, the checkbox dropdowns for the filters (picks within one filter match any of them, Attribute can be switched to match all, and the filters combine);

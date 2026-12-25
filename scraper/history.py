@@ -7,7 +7,8 @@ the "section-history" GitHub release. Before a run downloads anything, it
 unpacks the newest archive over the cache, and afterwards it packs a new one.
 
 Unpacking adds only the terms that are missing: a term already on disk came
-from the cache, which is at least as new as the archive.
+from the cache, which is normally at least as new as the archive, and
+scrape.py downloads the newest terms again either way.
 
 Usage:
     python3 scraper/history.py unpack sections.tar.gz

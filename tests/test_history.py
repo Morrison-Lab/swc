@@ -33,9 +33,10 @@ def test_unpack_keeps_what_the_cache_has(tmp_path):
     assert (cache / "202640.json").read_text() == "[1,2]"
 
 
-def test_same_terms_give_the_same_bytes(tmp_path):
+def test_same_terms_give_the_same_bytes(tmp_path, monkeypatch):
     terms = write_terms(tmp_path / "s", t202640="[]")
     history.pack(tmp_path / "a", terms)
+    monkeypatch.setattr("time.time", lambda: 2_000_000_000)
     history.pack(tmp_path / "b", terms)
     assert (tmp_path / "a").read_bytes() == (tmp_path / "b").read_bytes()
 

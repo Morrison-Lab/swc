@@ -76,7 +76,7 @@ def merge_twins(courses: dict[str, dict]) -> None:
     requires EECE 346 is missing from MATH 346, the same class. Codes that
     crosslist.py groups at one level are twins; a 400- and a 500-level code
     are not, since Banner does not take one for the other. Nor are codes
-    where one requires another (CSCI 530 requires CSCI 430).
+    where one requires another (none do today).
 
     A course with twins gets "twins" (every code, its own included, in the
     group's order), a requiredBy that covers all of them, and "requiredAs",

@@ -61,9 +61,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! name=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/section-history" \
-              --jq '[.assets[] | select(.state == "uploaded" and (.name | startswith("sections-")))]
-                    | sort_by(.created_at) | last | .name // ""' 2> "$RUNNER_TEMP/err"); then
+          if ! names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/section-history" \
+              --jq '.assets[] | select(.state == "uploaded") | .name
+                    | select(startswith("sections-"))' 2> "$RUNNER_TEMP/err"); then
             if grep -q "HTTP 404" "$RUNNER_TEMP/err"; then
               echo "No section-history release yet"
               exit 0
@@ -71,10 +71,19 @@ jobs:
             cat "$RUNNER_TEMP/err"
             exit 1
           fi
-          if [ -z "$name" ]; then echo "No archive on the release yet"; exit 0; fi
-          gh release download section-history -R "$GITHUB_REPOSITORY" \
-            --pattern "$name" --dir "$RUNNER_TEMP"
-          python3 scraper/history.py unpack "$RUNNER_TEMP/$name"
+          if [ -z "$names" ]; then echo "No archive on the release yet"; exit 0; fi
+          # Names start with the time they were packed, so they sort by age.
+          # An archive that cannot be read falls back to the one before it.
+          for name in $(sort -r <<< "$names"); do
+            if gh release download section-history -R "$GITHUB_REPOSITORY" \
+                --pattern "$name" --dir "$RUNNER_TEMP" --clobber &&
+                python3 scraper/history.py unpack "$RUNNER_TEMP/$name"; then
+              exit 0
+            fi
+            echo "::warning::could not restore $name; trying the archive before it"
+          done
+          echo "::error::no archive on the section-history release could be read"
+          exit 1
       - name: Download from Banner
         env:
           SINCE: ${{ inputs.since }}
@@ -88,12 +97,16 @@ jobs:
           # inside the job's time limit. Refresh the seed locally instead.
           python3 scraper/scrape.py --max-requisites 1500 "${args[@]}"
       - name: Pack the section history
-        run: python3 scraper/history.py pack "$RUNNER_TEMP/sections-$GITHUB_RUN_ID.tar.gz"
+        run: |
+          mkdir "$RUNNER_TEMP/history"
+          python3 scraper/history.py pack \
+            "$RUNNER_TEMP/history/sections-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: section-history
-          path: ${{ runner.temp }}/sections-${{ github.run_id }}.tar.gz
+          path: ${{ runner.temp }}/history
           retention-days: 7
+          overwrite: true  # a re-run of a failed job uploads it again
       # Instructors' profile pages change slowly, so the department sites are
       # read weekly (and on manual or push runs); other runs reuse the newest
       # cached list, or the committed seed. A separate cache, because adding a
@@ -132,6 +145,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        shell: bash  # with pipefail
         run: |
           gh release view section-history > /dev/null 2>&1 ||
             gh release create section-history --latest=false --title "Section history" \
@@ -139,8 +153,8 @@ jobs:
           # --clobber, for a re-run of this job.
           gh release upload section-history sections-*.tar.gz --clobber
           gh release view section-history --json assets \
-            --jq '[.assets[] | select(.name | startswith("sections-"))]
-                  | sort_by(.createdAt) | reverse | .[3:][] | .name' |
+            --jq '[.assets[].name | select(startswith("sections-"))]
+                  | sort | reverse | .[3:][]' |
             while read -r old; do gh release delete-asset section-history "$old" --yes; done
 
   deploy:
