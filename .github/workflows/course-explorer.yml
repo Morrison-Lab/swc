@@ -92,10 +92,11 @@ jobs:
           args=()
           if [ -n "$SINCE" ]; then args+=(--since "$SINCE"); fi
           if [ "$ALLOW_SHRINK" = true ]; then args+=(--allow-shrink); fi
-          # requisites.json is a committed seed, so a daily run looks up only
-          # new courses; the cap keeps a large backfill (an older --since)
-          # inside the job's time limit. Refresh the seed locally instead.
-          python3 scraper/scrape.py --max-requisites 1500 "${args[@]}"
+          # requisites.json is a committed seed. A run looks up new courses,
+          # at most 1500 so that a large backfill (an older --since) stays
+          # inside the job's time limit, and checks again the 250 it checked
+          # longest ago, which covers the catalog in about three weeks.
+          python3 scraper/scrape.py --max-requisites 1500 --refresh-oldest 250 "${args[@]}"
       - name: Pack the section history
         run: |
           mkdir "$RUNNER_TEMP/history"
@@ -149,7 +150,7 @@ jobs:
         run: |
           gh release view section-history > /dev/null 2>&1 ||
             gh release create section-history --latest=false --title "Section history" \
-              --notes "Every downloaded term, one JSON file each. Written by course-explorer.yml."
+              --notes "Every downloaded term, one JSON file each, and the requisites. Written by course-explorer.yml."
           # --clobber, for a re-run of this job.
           gh release upload section-history sections-*.tar.gz --clobber
           # A failed upload can leave an asset that is not "uploaded"; it goes

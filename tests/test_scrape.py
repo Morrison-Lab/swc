@@ -119,3 +119,95 @@ def test_shrink_guard(term_run):
     assert term_run(old=10, new=5) == (5, [])
     assert term_run(old=10, new=4, allow_shrink=True) == (4, [])
     assert term_run(old=0, new=4) == (4, [])
+
+
+@pytest.fixture
+def requisite_run(monkeypatch, tmp_path):
+    """Runs scrape_requisites() over a catalog of MATH 1 to 4 plus MATH 9,
+    last offered in 202640; returns the courses looked up, in order, and what
+    is stored afterwards."""
+    monkeypatch.setattr(scrape, "RAW", tmp_path)
+    monkeypatch.setattr(scrape, "SECTIONS", tmp_path / "sections")
+    scrape.dump_json(tmp_path / "sections" / "202640.json", [{"subj": "MATH", "num": "9"}])
+    scrape.dump_json(tmp_path / "catalog.json", [{"subj": "MATH", "num": str(n)} for n in range(1, 5)])
+
+    def run(reqs, failing=(), **kw):
+        scrape.dump_json(tmp_path / "requisites.json", reqs)
+        looked_up = []
+
+        def requisites(self, term, subj, num):
+            looked_up.append(f"{subj} {num} {term}")
+            if num in failing:
+                raise RuntimeError("no answer")
+            return {"term": term, "pre": [["new"]], "co": []}
+        monkeypatch.setattr(scrape.Banner, "requisites", requisites)
+        monkeypatch.setattr(scrape.Banner, "select_term", lambda *a: None)
+        args = SimpleNamespace(**{"delay": 0, "refresh_requisites": False,
+                                  "max_requisites": None, "refresh_oldest": 0, **kw})
+        scrape.scrape_requisites(args, [{"code": "202720"}])
+        return looked_up, json.loads((tmp_path / "requisites.json").read_text())
+    return run
+
+
+def entry(term="202720", **days):
+    return {"term": term, "pre": [["old"]], "co": [], **days}
+
+
+def test_refresh_looks_up_missing_courses_then_the_oldest(requisite_run):
+    looked_up, stored = requisite_run({
+        "MATH 1": entry(fetched="2026-12-20"), "MATH 2": entry(fetched="2026-11-01"),
+        "MATH 3": entry(), "MATH 9": entry("202640")}, refresh_oldest=2)
+    # MATH 4 is missing. MATH 9 left the catalog, so its answer is final.
+    assert looked_up == ["MATH 4 202720", "MATH 3 202720", "MATH 2 202720"]
+    today = scrape.date.today().isoformat()
+    assert stored["MATH 3"] == {"term": "202720", "pre": [["new"]], "co": [], "fetched": today}
+    assert stored["MATH 1"] == entry(fetched="2026-12-20")
+
+
+def test_a_failed_refresh_keeps_the_answer_and_waits_its_turn(requisite_run):
+    first = {f"MATH {n}": entry() for n in (1, 2, 3, 4, 9)}
+    looked_up, stored = requisite_run(first, failing={"1"}, refresh_oldest=1)
+    assert looked_up == ["MATH 1 202720"]
+    assert stored["MATH 1"] == entry(tried=scrape.date.today().isoformat())
+    looked_up, _ = requisite_run(stored, failing={"1"}, refresh_oldest=1)
+    assert looked_up == ["MATH 2 202720"]
+
+
+def test_a_course_that_left_the_catalog_since_is_looked_up_once_more(requisite_run):
+    done = {f"MATH {n}": entry(fetched="2026-12-20") for n in range(1, 5)}
+    looked_up, stored = requisite_run({**done, "MATH 9": entry("202620")}, refresh_oldest=1)
+    assert looked_up == ["MATH 9 202640"]
+    looked_up, _ = requisite_run(stored, refresh_oldest=5)
+    assert "MATH 9 202640" not in looked_up
+
+
+def test_no_refresh_without_the_flag(requisite_run):
+    looked_up, _ = requisite_run({f"MATH {n}": entry() for n in (1, 2, 3, 4, 9)})
+    assert looked_up == []
+
+
+def test_refreshing_stops_when_banner_is_down(requisite_run, monkeypatch):
+    monkeypatch.setattr(scrape, "MAX_FAILURES", 2)
+    first = {f"MATH {n}": entry() for n in (1, 2, 3, 4, 9)}
+    looked_up, stored = requisite_run(first, failing={"1", "2", "3", "4"}, refresh_oldest=4)
+    assert looked_up == ["MATH 1 202720", "MATH 2 202720"]
+    assert stored["MATH 3"] == entry()
+
+
+@pytest.mark.parametrize("emptied, kept", [(5, False), (6, True)])
+def test_a_refresh_that_empties_most_courses_is_discarded(monkeypatch, tmp_path, emptied, kept):
+    monkeypatch.setattr(scrape, "RAW", tmp_path)
+    monkeypatch.setattr(scrape, "SECTIONS", tmp_path / "sections")
+    scrape.dump_json(tmp_path / "catalog.json", [{"subj": "MATH", "num": str(n)} for n in range(10)])
+    scrape.dump_json(tmp_path / "requisites.json", {f"MATH {n}": entry() for n in range(10)})
+    monkeypatch.setattr(scrape.Banner, "select_term", lambda *a: None)
+    monkeypatch.setattr(scrape.Banner, "requisites", lambda self, term, subj, num: {
+        "term": term, "pre": [] if int(num) < emptied else [["new"]], "co": []})
+    scrape.scrape_requisites(SimpleNamespace(delay=0, refresh_requisites=False, max_requisites=None,
+                                             refresh_oldest=10), [{"code": "202720"}])
+    stored = json.loads((tmp_path / "requisites.json").read_text())
+    today = scrape.date.today().isoformat()
+    if kept:
+        assert all(r == entry(tried=today) for r in stored.values())
+    else:
+        assert [r["pre"] for r in stored.values()] == [[]] * 5 + [[["new"]]] * 5
