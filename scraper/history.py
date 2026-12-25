@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pack and unpack the downloaded section history (data/raw/sections).
+"""Pack and unpack what the daily run downloads: the section history
+(data/raw/sections) and the requisites (data/raw/requisites.json).
 
 The Actions cache that carries downloaded terms between runs is dropped after
 7 days without use, so course-explorer.yml also keeps them in one archive on
@@ -9,6 +10,10 @@ unpacks the newest archive over the cache, and afterwards it packs a new one.
 Unpacking adds only the terms that are missing: a term already on disk came
 from the cache, which is normally at least as new as the archive, and
 scrape.py downloads the newest terms again either way.
+
+requisites.json is committed as a seed, and each run looks some courses up
+again. Unpacking takes, course by course, whichever of the two copies Banner
+gave more recently, so neither the refreshed entries nor a newer seed is lost.
 
 Usage:
     python3 scraper/history.py unpack sections.tar.gz
@@ -27,6 +32,7 @@ import tarfile
 from pathlib import Path
 
 SECTIONS = Path(__file__).resolve().parent.parent / "data" / "raw" / "sections"
+REQUISITES = "requisites.json"  # beside the sections folder
 TERM_FILE = re.compile(r"\d{4}[1-4]0\.json")
 
 
@@ -36,9 +42,11 @@ def pack(archive: Path, sections: Path = SECTIONS) -> list[str]:
     Names, order, times and owners are fixed, so the same terms always give
     the same bytes.
     """
-    files = sorted(p for p in sections.glob("*.json") if TERM_FILE.fullmatch(p.name))
-    if not files:
+    terms = sorted(p for p in sections.glob("*.json") if TERM_FILE.fullmatch(p.name))
+    if not terms:
         sys.exit(f"no terms in {sections}; not writing an empty archive")
+    reqs = sections.parent / REQUISITES
+    files = terms + ([reqs] if reqs.exists() else [])
     with (archive.open("wb") as raw,
           gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz,
           tarfile.open(fileobj=gz, mode="w") as tar):
@@ -47,28 +55,58 @@ def pack(archive: Path, sections: Path = SECTIONS) -> list[str]:
             info = tarfile.TarInfo(p.name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    return [p.stem for p in files]
+    return [p.stem for p in terms]
+
+
+def merge_requisites(data: bytes, path: Path, source: str) -> int:
+    """Put the entries of `data` that are newer than those in `path`, or
+    missing from it, into `path`; returns how many."""
+    saved = json.loads(data)
+    if not (isinstance(saved, dict) and
+            all(isinstance(r, dict) and isinstance(r.get("pre"), list) for r in saved.values())):
+        sys.exit(f"{source}: {REQUISITES} does not hold requisites")
+    here = json.loads(path.read_text()) if path.exists() else {}
+
+    def checked(r: dict) -> tuple[str, str]:
+        return r.get("fetched", ""), r.get("tried", "")
+
+    newer = {k: r for k, r in saved.items() if k not in here or checked(r) > checked(here[k])}
+    if newer:
+        write(path, (json.dumps(dict(sorted({**here, **newer}.items())), ensure_ascii=False,
+                                separators=(",", ":")) + "\n").encode())
+    return len(newer)
+
+
+def write(path: Path, data: bytes) -> None:
+    """Write atomically, so an interrupted run leaves the old file."""
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
 
 
 def unpack(archive: Path, sections: Path = SECTIONS) -> list[str]:
-    """Add the terms in `archive` that `sections` lacks; returns their codes."""
+    """Add the terms in `archive` that `sections` lacks, and its newer
+    requisites; returns the terms' codes."""
     sections.mkdir(parents=True, exist_ok=True)
     added = []
     with tarfile.open(archive, "r:gz") as tar:
         for info in tar:
-            # Only plain files named like a term, so an archive can write
+            # Only plain files with these names, so an archive can write
             # nowhere else.
-            if not info.isreg() or not TERM_FILE.fullmatch(info.name):
+            if not info.isreg() or not (info.name == REQUISITES or TERM_FILE.fullmatch(info.name)):
                 sys.exit(f"{archive.name}: unexpected entry {info.name!r}")
+            if info.name == REQUISITES:
+                n = merge_requisites(tar.extractfile(info).read(),
+                                     sections.parent / REQUISITES, archive.name)
+                print(f"took {n} newer course requisites from {archive.name}")
+                continue
             path = sections / info.name
             if path.exists():
                 continue
             data = tar.extractfile(info).read()
             if not isinstance(json.loads(data), list):
                 sys.exit(f"{archive.name}: {info.name} is not a list of sections")
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_bytes(data)
-            tmp.replace(path)
+            write(path, data)
             added.append(path.stem)
     return added
 

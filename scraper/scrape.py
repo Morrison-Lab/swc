@@ -307,11 +307,17 @@ def scrape_catalog(args, terms: list[dict]) -> None:
 
 
 def scrape_requisites(args, terms: list[dict]) -> None:
-    """Fetch prerequisites and corequisites for courses that lack them.
+    """Fetch prerequisites and corequisites for courses that lack them, then
+    look up again the `--refresh-oldest` courses checked longest ago.
 
     Courses in the catalog are looked up in the newest term, as the catalog
     is; courses that have left it, in the last term they were offered, since
-    Banner may list none for them now.
+    Banner may list none for them now. That term's answer no longer changes,
+    so only catalog courses, and any whose term moved on, are looked up again.
+
+    Each entry's "fetched" is the day Banner gave it. A lookup that fails
+    keeps the old entry and records the day as "tried", so a course that
+    always fails cannot hold up the others.
     """
     when = {}  # course -> term to look it up in
     for path in sorted(SECTIONS.glob("*.json")):  # oldest first
@@ -328,6 +334,12 @@ def scrape_requisites(args, terms: list[dict]) -> None:
                    if args.refresh_requisites or k not in reqs), reverse=True)
     if args.max_requisites is not None:
         todo = todo[:args.max_requisites]
+    if args.refresh_oldest and not args.refresh_requisites:
+        again = [k for k, t in when.items()
+                 if k in reqs and (t == newest or t != reqs[k].get("term"))]
+        again.sort(key=lambda k: (max(reqs[k].get("fetched", ""), reqs[k].get("tried", "")), k))
+        todo += [(when[k], k) for k in again[:args.refresh_oldest]]
+    today = date.today().isoformat()
     b, selected = Banner(args.delay), None
     for i, (term, key) in enumerate(todo, 1):
         subj, num = key.rsplit(" ", 1)  # some subjects have spaces ("I T")
@@ -335,9 +347,11 @@ def scrape_requisites(args, terms: list[dict]) -> None:
             if term != selected:
                 b.select_term(term, "courseSearch")
                 selected = term
-            reqs[key] = b.requisites(term, subj, num)
+            reqs[key] = {**b.requisites(term, subj, num), "fetched": today}
         except RuntimeError as e:
             print(f"  {key}: {e}", file=sys.stderr)
+            if key in reqs:
+                reqs[key]["tried"] = today
             selected = None  # in case the session was lost; select again
         if i % 200 == 0:
             dump_json(req_path, dict(sorted(reqs.items())))
@@ -370,7 +384,10 @@ def main() -> None:
     p.add_argument("--max-descriptions", type=int)
     p.add_argument("--refresh-requisites", action="store_true",
                    help="re-download every course's prerequisites and corequisites")
-    p.add_argument("--max-requisites", type=int)
+    p.add_argument("--max-requisites", type=int,
+                   help="look up at most this many courses that have none yet")
+    p.add_argument("--refresh-oldest", type=int, default=0, metavar="N",
+                   help="also look up again the N courses whose requisites were checked longest ago")
     p.add_argument("--delay", type=float, default=0.3,
                    help="seconds to wait between requests (default 0.3)")
     args = p.parse_args()

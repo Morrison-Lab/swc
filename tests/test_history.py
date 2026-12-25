@@ -1,6 +1,7 @@
 """history.py: the section archive kept on the section-history release."""
 
 import io
+import json
 import tarfile
 
 import pytest
@@ -76,3 +77,47 @@ def test_unpack_refuses_a_term_that_is_not_a_list(tmp_path):
     with pytest.raises(SystemExit, match="not a list of sections"):
         history.unpack(tmp_path / "a.tar.gz", tmp_path / "out")
     assert not list((tmp_path / "out").iterdir())
+
+
+def reqs(folder, **entries):
+    """Write folder/requisites.json; each entry is given by the day it was fetched."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "requisites.json"
+    path.write_text(json.dumps({k.replace("_", " "): {"term": "202720", "pre": [], "co": [], **v}
+                                for k, v in entries.items()}))
+    return path
+
+
+def test_requisites_take_the_newer_copy_course_by_course(tmp_path):
+    write_terms(tmp_path / "old" / "sections", t202640="[]")
+    reqs(tmp_path / "old", MATH_1={"fetched": "2026-12-20"}, MATH_2={"fetched": "2026-12-01"},
+         MATH_3={"fetched": "2026-12-01", "tried": "2026-12-22"}, MATH_4={}, MATH_5={"note": "saved"})
+    history.pack(tmp_path / "a.tar.gz", tmp_path / "old" / "sections")
+    seed = reqs(tmp_path / "new", MATH_1={}, MATH_2={"fetched": "2026-12-24"},
+                MATH_3={"fetched": "2026-12-01"}, MATH_5={"note": "seed"})
+    history.unpack(tmp_path / "a.tar.gz", tmp_path / "new" / "sections")
+    got = json.loads(seed.read_text())
+    assert got["MATH 1"]["fetched"] == "2026-12-20"  # the archive's: the seed has no date
+    assert got["MATH 2"]["fetched"] == "2026-12-24"  # the seed's, refreshed by hand since
+    assert got["MATH 3"]["tried"] == "2026-12-22"
+    assert "MATH 4" in got  # only the archive has it
+    assert got["MATH 5"]["note"] == "seed"  # neither has a date: git wins
+
+
+def test_requisites_that_are_not_requisites_are_refused(tmp_path):
+    write_terms(tmp_path / "old" / "sections", t202640="[]")
+    (tmp_path / "old" / "requisites.json").write_text('{"MATH 1": []}')
+    history.pack(tmp_path / "a.tar.gz", tmp_path / "old" / "sections")
+    seed = reqs(tmp_path / "new", MATH_1={})
+    before = seed.read_text()
+    with pytest.raises(SystemExit, match="does not hold requisites"):
+        history.unpack(tmp_path / "a.tar.gz", tmp_path / "new" / "sections")
+    assert seed.read_text() == before
+
+
+def test_an_archive_without_requisites_leaves_the_seed(tmp_path):
+    history.pack(tmp_path / "a.tar.gz", write_terms(tmp_path / "old" / "sections", t202640="[]"))
+    seed = reqs(tmp_path / "new", MATH_1={})
+    before = seed.read_text()
+    assert history.unpack(tmp_path / "a.tar.gz", tmp_path / "new" / "sections") == ["202640"]
+    assert seed.read_text() == before

@@ -13,7 +13,8 @@ from collections import defaultdict
 
 
 def add_requisites(courses: dict[str, dict], reqs: dict[str, dict]) -> None:
-    """Set pre, preTerm, co and requiredBy on every course record.
+    """Set pre, preTerm, co and requiredBy on every course record, and
+    preChecked, the day Banner gave them, where scrape.py recorded it.
 
     Run crosslist.link_courses() first: merge_twins() reads its groups.
 
@@ -42,6 +43,8 @@ def add_requisites(courses: dict[str, dict], reqs: dict[str, dict]) -> None:
     for key, c in courses.items():
         r = reqs.get(key) or {}
         c["preTerm"] = r.get("term", "")
+        if r.get("fetched"):
+            c["preChecked"] = r["fetched"]
         c["pre"], c["co"] = [], []
         for row in r.get("pre", []):
             if len(row) != 9:

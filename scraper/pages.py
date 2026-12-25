@@ -14,6 +14,7 @@ import re
 import shutil
 import unicodedata
 from collections import defaultdict
+from datetime import date
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -62,6 +63,12 @@ def fmt_time(t: str | None) -> str:
         return ""
     h, m = int(t[:2]), t[2:]
     return f"{h % 12 or 12}:{m}{'pm' if h >= 12 else 'am'}"
+
+
+def fmt_date(day: str) -> str:
+    """'2026-12-24' -> 'December 24, 2026'."""
+    d = date.fromisoformat(day)
+    return f"{d:%B} {d.day}, {d.year}"
 
 
 def meeting_text(m: list) -> str:
@@ -365,7 +372,8 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
             parts.append("    <h2>Corequisites</h2>")
             parts.append(f'    <p class="reqs">{", ".join(page_link(t["id"]) if "id" in t else e(t["text"]) for t in c["co"])}</p>')
         if req_term:
-            parts.append(f'    <p><small>From Banner\'s catalog for {e(req_term)}. Banner lists only the requisites it enforces, '
+            checked = f', checked {fmt_date(c["preChecked"])}' if c.get("preChecked") else ""
+            parts.append(f'    <p><small>From Banner\'s catalog for {e(req_term)}{e(checked)}. Banner lists only the requisites it enforces, '
                          'so check the catalog entry too.</small></p>')
 
         def as_code(k: str, via: dict = c.get("requiredAs", {})) -> str:

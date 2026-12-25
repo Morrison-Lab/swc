@@ -48,9 +48,13 @@ Course descriptions are fetched one at a time, with a pause between requests, an
 Prerequisites and corequisites work the same way, cached in the committed `data/raw/requisites.json`
 (`--max-requisites N`); a course in the catalog is looked up in the newest term, and one that has
 left it in the last term it was offered. Banner lists only the requisites it enforces, and they can
-change from year to year, so rerun with `--refresh-requisites` and commit the file now and then.
-A full download takes a few hours, so the daily workflow looks up at most 1,500 new courses a run
-(`--max-requisites 1500`) and the seed is refreshed locally.
+change from year to year, so the daily workflow also looks up again the 250 catalog courses it checked longest ago
+(`--refresh-oldest 250`), which covers the catalog in about three weeks.
+It keeps those answers on the `section-history` release, not in git (see [Publishing](#publishing)),
+and each course page says when its requisites were checked.
+A full download takes a few hours, so the workflow looks up at most 1,500 new courses a run
+(`--max-requisites 1500`); `--refresh-requisites` looks up every course again.
+Descriptions are not checked again on their own: rerun with `--refresh-descriptions` and commit the file now and then.
 
 ## Publishing
 
@@ -61,10 +65,11 @@ Run it by hand from the Actions tab, optionally with a `since` term code to load
 
 Downloaded terms carry over between runs in the Actions cache, not in git.
 GitHub drops caches unused for 7 days,
-so each successful run on `main` also saves every term in one archive on the
+so each successful run on `main` also saves every term, and the requisites, in one archive on the
 [`section-history` release](https://github.com/Morrison-Lab/swc/releases/tag/section-history), which keeps the last three.
 The next run starts by adding any term the cache lacks from the newest archive (`scraper/history.py`),
 so an evicted cache does not send the scraper back to Banner for past terms.
+For requisites it takes, course by course, the newer of the archive's copy and the committed one.
 A run that fails saves neither, so repeat a hand-started `since` run that failed.
 To drop terms older than the default window, delete the `course-raw-` caches and every archive on the release;
 the next run then downloads the window again.
@@ -109,7 +114,7 @@ a suggestion becomes a row here once someone checks the page.
 - [`scraper/build.py`](scraper/build.py): merges sections, catalog, descriptions, requisites and syllabi into one index
 - [`scraper/requisites.py`](scraper/requisites.py): turns Banner's prerequisite and corequisite rows into course links, and finds the courses that require each course, under any of its cross-listed codes at the same level (EECE 512 requires EECE 346, so MATH 346 lists it too)
 - [`scraper/profiles.py`](scraper/profiles.py): finds instructors' profile pages on the department websites, as name and link pairs in the committed seed `data/raw/profiles.json`; `build.py` links an instructor page to the profile whose name matches (a short first name such as Tim matches Timothy only on the instructor's own department site), and of several matching pages picks the one on the site where most of the instructor's subject colleagues have theirs, so a department page wins over a research center's
-- [`scraper/history.py`](scraper/history.py): packs the downloaded terms into the archive on the `section-history` release, and unpacks the ones a run lacks
+- [`scraper/history.py`](scraper/history.py): packs the downloaded terms and the requisites into the archive on the `section-history` release, and unpacks the ones a run lacks
 - [`scraper/crosslist.py`](scraper/crosslist.py): links the codes one course is listed under, cross-listed (ENRG 482 and ESCI 482) or taught at two levels (GEOL 497T and 597T), from Banner's cross-list groups and sections that share an instructor and meeting times; search shows each such course once, and its card and page say where else it is listed
 - [`scraper/pages.py`](scraper/pages.py): writes a static page per course (its prerequisites and corequisites, the courses that require it, each as a list, a foldable tree and a graph, every section it has had in the listed terms, and who taught it) and per instructor (every section they taught in those terms, in one table that `site/sections.js` sorts by any column and can combine over terms and/or courses, and a link to their WWU profile when `profiles.py` found one), plus an instructor list;
   instructors are matched by the name Banner shows;

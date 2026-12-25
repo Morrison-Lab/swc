@@ -126,3 +126,15 @@ def test_graph_keeps_a_twin_with_no_links_of_its_own(tmp_path):
     write_pages({"terms": [], "methods": {}, "courses": list(courses.values())}, tmp_path)
     graph = json.loads((tmp_path / "data" / "graph.json").read_text())
     assert graph["MATH 380"][2:] == [[], [], ["ENRG 380", "MATH 380"]]
+
+
+def test_a_course_page_says_when_its_requisites_were_checked(tmp_path):
+    courses = {k: make_course(k, title=k, subj_desc="Mathematics") for k in ("MATH 1", "MATH 2")}
+    link_courses(courses)
+    add_requisites(courses, {"MATH 1": {"term": "202720", "pre": [], "co": [], "fetched": "2026-12-04"},
+                             "MATH 2": {"term": "202720", "pre": [], "co": []}})
+    write_pages({"terms": [{"code": "202720", "name": "Spring 2027"}], "methods": {},
+                 "courses": list(courses.values())}, tmp_path)
+    one, two = (plain((tmp_path / "course" / f"MATH-{n}.html").read_text()) for n in (1, 2))
+    assert "From Banner's catalog for Spring 2027, checked December 4, 2026. Banner" in one
+    assert "From Banner's catalog for Spring 2027. Banner" in two
