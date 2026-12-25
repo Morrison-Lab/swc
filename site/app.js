@@ -82,18 +82,21 @@
   // "loading", then the courses by id, or "failed" until asked for again.
   const details = new Map();
 
-  function loadDetails(subj) {
+  function loadDetails({ id, subj }) {
     const had = details.get(subj);
-    if (had && had !== "failed") return;
+    if (had === "loading" || had?.[id]) return;
     details.set(subj, "loading");
-    fetch(`data/detail/${encodeURIComponent(data.details[subj])}.json`)
+    // A file without the course is an old cached copy, so ask the server.
+    fetch(`data/detail/${encodeURIComponent(data.details[subj])}.json`, had ? { cache: "no-cache" } : {})
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((d) => details.set(subj, d), () => details.set(subj, "failed"))
-      .then(() => open.forEach((id) => {
-        if (byId.get(id)?.subj === subj) rerenderOne(id);
+      .then(() => els.results.querySelectorAll(".sections").forEach((div) => {
+        // Only the sections, so a link focused elsewhere in the course keeps the focus.
+        const c = byId.get(div.closest("li").dataset.id);
+        if (c.subj === subj) div.innerHTML = openCourse(c);
       }));
   }
 
@@ -349,7 +352,7 @@
       ${c.desc ? `<p class="desc${isOpen ? "" : " short"}">${highlight(c.desc)}</p>` : ""}
       <ul class="chips">${chips(c)}</ul>
       ${isOpen ? `<div class="detail">
-        ${openCourse(c)}
+        <div class="sections">${openCourse(c)}</div>
         <div class="links">${links(c)}</div>
         <h3>Syllabi and course websites</h3>
         ${c.syllabi.length ? "" : `<p class="no-syllabi">None listed yet.</p>`}
@@ -362,7 +365,7 @@
     const n = current.length;
     els.status.textContent = n === 1 ? "1 course" : `${n.toLocaleString()} courses`;
     const list = current.slice(0, shown);
-    list.forEach((c) => { if (open.has(c.id)) loadDetails(c.subj); });
+    list.forEach((c) => { if (open.has(c.id)) loadDetails(c); });
     els.results.innerHTML = list.map(courseHTML).join("");
     els.more.hidden = n <= shown;
   }
@@ -370,10 +373,9 @@
   function rerenderOne(id) {
     const li = els.results.querySelector(`li[data-id="${CSS.escape(id)}"]`);
     if (!li) return;
-    const focused = li.contains(document.activeElement);
     li.outerHTML = courseHTML(byId.get(id));
     // outerHTML replaced the focused button; give focus to its replacement.
-    if (focused) els.results.querySelector(`li[data-id="${CSS.escape(id)}"] h2 button`)?.focus();
+    els.results.querySelector(`li[data-id="${CSS.escape(id)}"] h2 button`)?.focus();
   }
 
   // ---------- setup ----------
@@ -446,7 +448,7 @@
       if (!btn) return;
       const id = btn.closest("li").dataset.id;
       open.has(id) ? open.delete(id) : open.add(id);
-      if (open.has(id)) loadDetails(byId.get(id).subj);
+      if (open.has(id)) loadDetails(byId.get(id));
       writeHash();
       rerenderOne(id);
     });

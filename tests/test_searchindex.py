@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 import build
 from searchindex import runs, write_index
 
@@ -21,6 +23,13 @@ def test_runs_keep_whole_combinations():
                    {"term": "202640", "instr": ["B"], "attrs": [], "method": "O"}]
 
 
+@pytest.mark.parametrize("change", [
+    {"term": "202710"}, {"instr": ["B"]}, {"attrs": ["WP3"]}, {"method": "O"}])
+def test_sections_that_differ_in_any_filter_stay_apart(change):
+    a = section("202640", ["A"], "1", attrs=["QSR"])
+    assert len(runs([a, {**a, **change}])) == 2
+
+
 def test_nothing_is_lost_between_the_two_files(tmp_path):
     course = {"id": "A/HI 201", "subj": "A/HI", "num": "201", "title": "Art",
               "sections": [section("202640", ["A"], "1")], "pre": [], "preTerm": "202640",
@@ -35,7 +44,7 @@ def test_nothing_is_lost_between_the_two_files(tmp_path):
     for want, light in zip([course, other], index["courses"]):
         assert "sections" not in light
         detail = json.loads((tmp_path / "detail" / f"{index['details'][want['subj']]}.json").read_text())
-        light.pop("runs")
+        assert light.pop("runs") == runs(want["sections"])
         assert {**light, **detail[want["id"]]} == want
 
 
