@@ -1,4 +1,5 @@
-/* WWU Course Explorer: client-side search over data/courses.json. */
+/* WWU Course Explorer: client-side search over data/search.json. An open course's
+   sections and requisites come from data/detail/, one file per subject. */
 (() => {
   "use strict";
 
@@ -57,7 +58,6 @@
   };
 
   // Static pages written by scraper/pages.py, by course id and instructor name.
-  // A browser holding a courses.json from before the pages existed gets no links.
   const coursePageLink = (c, text, cls = "") => {
     const slug = data.pages?.courses?.[c.id];
     return slug ? `<a${cls ? ` class="${cls}"` : ""} href="course/${encodeURIComponent(slug)}.html"` +
@@ -77,8 +77,41 @@
     return `${word}${"(".repeat(t.open)}${reqLink(t)}${grade}${")".repeat(t.close)}`;
   }).join(" ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
 
+  // ---------- an open course's sections and requisites ----------
+  // Subject -> its data/detail/ file: undefined until asked for, then
+  // "loading", then the courses by id, or "failed" until asked for again.
+  const details = new Map();
+
+  function loadDetails({ id, subj }) {
+    const had = details.get(subj);
+    if (had === "loading" || had?.[id]) return;
+    details.set(subj, "loading");
+    // A file without the course is an old cached copy, so ask the server.
+    fetch(`data/detail/${encodeURIComponent(data.details[subj])}.json`, had ? { cache: "no-cache" } : {})
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((d) => details.set(subj, d), () => details.set(subj, "failed"))
+      .then(() => els.results.querySelectorAll(".sections").forEach((div) => {
+        // Only the sections, so a link focused elsewhere in the course keeps the focus.
+        const c = byId.get(div.closest("li").dataset.id);
+        if (c.subj === subj) div.innerHTML = openCourse(c);
+      }));
+  }
+
+  function openCourse(c) {
+    const got = details.get(c.subj);
+    if (!got || got === "loading") return `<p role="status">Loading sections…</p>`;
+    const d = got === "failed" ? null : got[c.id];
+    if (!d) {
+      return `<p role="status">Could not load the sections. Close and open the course to try again.</p>`;
+    }
+    return `<h3>Sections</h3>${sectionsTable(d)}${requisites(d)}`;
+  }
+
   function requisites(c) {
-    if (!c.pre) return "";  // a courses.json from before requisites were added
+    if (!c.pre) return "";
     const out = [`<h3>Prerequisites</h3><p class="reqs">${c.pre.length ? reqText(c.pre) : c.preTerm ? "None that Banner enforces." : "Not downloaded from Banner yet."}</p>`];
     if (c.co.length) out.push(`<h3>Corequisites</h3><p class="reqs">${c.co.map(reqLink).join(", ")}</p>`);
     if (c.requiredBy.length) {
@@ -113,7 +146,7 @@
 
   function instructorsByTerm(c) {
     const out = new Map();
-    for (const s of c.sections) {
+    for (const s of c.runs) {
       if (!out.has(s.term)) out.set(s.term, new Set());
       s.instr.forEach((i) => out.get(s.term).add(i));
     }
@@ -165,7 +198,7 @@
       // picked term when terms are picked ("any" picks no term;
       // courses that match "none" have no sections).
       const anyTerm = !offered.length || has("any");
-      const ok = c.sections.some((s) =>
+      const ok = c.runs.some((s) =>
         (anyTerm || (has("upcoming") && s.term >= CURRENT_TERM) || codes.has(s.term)) &&
         (!attrs.length || (ms.attr.matchAll ? attrs.every((a) => s.attrs.includes(a))
           : attrs.some((a) => s.attrs.includes(a)))) &&
@@ -319,8 +352,7 @@
       ${c.desc ? `<p class="desc${isOpen ? "" : " short"}">${highlight(c.desc)}</p>` : ""}
       <ul class="chips">${chips(c)}</ul>
       ${isOpen ? `<div class="detail">
-        <h3>Sections</h3>${sectionsTable(c)}
-        ${requisites(c)}
+        <div class="sections">${openCourse(c)}</div>
         <div class="links">${links(c)}</div>
         <h3>Syllabi and course websites</h3>
         ${c.syllabi.length ? "" : `<p class="no-syllabi">None listed yet.</p>`}
@@ -332,7 +364,9 @@
   function render() {
     const n = current.length;
     els.status.textContent = n === 1 ? "1 course" : `${n.toLocaleString()} courses`;
-    els.results.innerHTML = current.slice(0, shown).map(courseHTML).join("");
+    const list = current.slice(0, shown);
+    list.forEach((c) => { if (open.has(c.id)) loadDetails(c); });
+    els.results.innerHTML = list.map(courseHTML).join("");
     els.more.hidden = n <= shown;
   }
 
@@ -349,7 +383,7 @@
     if (typeof MiniSearch === "undefined") {
       throw new Error("the search library did not load from cdn.jsdelivr.net");
     }
-    const res = await fetch("data/courses.json");
+    const res = await fetch("data/search.json");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     data = await res.json();
     byId = new Map(data.courses.map((c) => [c.id, c]));
@@ -377,7 +411,7 @@
       .sort((a, b) => a[1].localeCompare(b[1])));
     ms.method.setOptions(Object.entries(data.methods));
     const names = new Set();
-    data.courses.forEach((c) => c.sections.forEach((s) => s.instr.forEach((i) => names.add(i))));
+    data.courses.forEach((c) => c.runs.forEach((s) => s.instr.forEach((i) => names.add(i))));
     els.instructors.innerHTML = [...names].sort().map((n) => `<option value="${esc(n)}">`).join("");
     if (data.terms.length) {
       els.updated.textContent = `Terms loaded: ${data.terms[0].name} to ${data.terms[data.terms.length - 1].name}.`;
@@ -388,7 +422,7 @@
       fields: ["code", "title", "desc", "instr", "subjDesc", "dept"],
       extractField: (c, f) => {
         if (f === "code") return `${c.id} ${c.subj}${c.num}`;
-        if (f === "instr") return [...new Set(c.sections.flatMap((s) => s.instr))].join(" ");
+        if (f === "instr") return [...new Set(c.runs.flatMap((s) => s.instr))].join(" ");
         return c[f];
       },
     });
@@ -414,6 +448,7 @@
       if (!btn) return;
       const id = btn.closest("li").dataset.id;
       open.has(id) ? open.delete(id) : open.add(id);
+      if (open.has(id)) loadDetails(byId.get(id));
       writeHash();
       rerenderOne(id);
     });

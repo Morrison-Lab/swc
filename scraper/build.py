@@ -6,7 +6,8 @@ requisites, profiles) and
 data/syllabi.csv, and writes site/data/courses.json: one record per course,
 with its catalog details and every section in the downloaded terms, linked
 to the other codes the same course is listed under (crosslist.py). It also
-writes a page per course and per instructor (pages.py).
+writes the smaller files the search page downloads (searchindex.py) and a
+page per course and per instructor (pages.py).
 
 Usage:
     python3 scraper/build.py
@@ -27,6 +28,7 @@ from urllib.parse import urlsplit
 from crosslist import link_courses
 from pages import write_pages
 from requisites import add_requisites
+from searchindex import write_index
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -259,6 +261,7 @@ def main() -> None:
     tmp = OUT.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
     tmp.replace(OUT)
+    write_index(out, OUT.parent)
     n_sections = sum(len(c["sections"]) for c in ordered)
     print(f"{len(ordered)} courses, {n_sections} sections, "
           f"{len(loaded_terms)} terms -> {OUT.relative_to(ROOT)} "
