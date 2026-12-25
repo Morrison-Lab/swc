@@ -72,7 +72,7 @@ def add_requisites(courses: dict[str, dict], reqs: dict[str, dict]) -> None:
 def merge_twins(courses: dict[str, dict]) -> None:
     """Join the requisite links of the codes one course is cross-listed under.
 
-    Banner names one code in a prerequisite, so without this a course that
+    Banner often names only one code in a prerequisite, so without this a course that
     requires EECE 346 is missing from MATH 346, the same class. Codes that
     crosslist.py groups at one level are twins; a 400- and a 500-level code
     are not, since Banner does not take one for the other. Nor are codes

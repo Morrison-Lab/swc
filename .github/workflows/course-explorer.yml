@@ -152,9 +152,13 @@ jobs:
               --notes "Every downloaded term, one JSON file each. Written by course-explorer.yml."
           # --clobber, for a re-run of this job.
           gh release upload section-history sections-*.tar.gz --clobber
+          # A failed upload can leave an asset that is not "uploaded"; it goes
+          # too, and never counts as one of the three.
           gh release view section-history --json assets \
-            --jq '[.assets[].name | select(startswith("sections-"))]
-                  | sort | reverse | .[3:][]' |
+            --jq '[.assets[] | select(.name | startswith("sections-"))]
+                  | group_by(.state == "uploaded") | map(sort_by(.name) | reverse
+                    | if .[0].state == "uploaded" then .[3:] else . end)
+                  | flatten | .[].name' |
             while read -r old; do gh release delete-asset section-history "$old" --yes; done
 
   deploy:

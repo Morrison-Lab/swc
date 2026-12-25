@@ -56,3 +56,23 @@ def test_unpack_writes_only_term_files(tmp_path, name):
     with pytest.raises(SystemExit, match="unexpected entry"):
         history.unpack(archive, tmp_path / "out")
     assert not list((tmp_path / "out").iterdir())
+
+
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE])
+def test_unpack_refuses_a_link_or_folder_named_like_a_term(tmp_path, kind):
+    archive = tmp_path / "a.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("202640.json")
+        info.type = kind
+        info.linkname = "/etc/hostname" if kind != tarfile.DIRTYPE else ""
+        tar.addfile(info)
+    with pytest.raises(SystemExit, match="unexpected entry"):
+        history.unpack(archive, tmp_path / "out")
+    assert not list((tmp_path / "out").iterdir())
+
+
+def test_unpack_refuses_a_term_that_is_not_a_list(tmp_path):
+    history.pack(tmp_path / "a.tar.gz", write_terms(tmp_path / "s", t202640="{}"))
+    with pytest.raises(SystemExit, match="not a list of sections"):
+        history.unpack(tmp_path / "a.tar.gz", tmp_path / "out")
+    assert not list((tmp_path / "out").iterdir())

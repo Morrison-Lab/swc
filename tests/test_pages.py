@@ -57,8 +57,9 @@ def test_graph_carries_twins(site):
 @pytest.fixture
 def uneven(tmp_path):
     """Twins with different prerequisites: ENRG 380 and ESCI 380 are one course,
-    but only ENRG 380 lists any. ESCI 482 requires one code and MATH 499 the
-    other; ESCI 490 requires both of those."""
+    but ENRG 380, the code the pair is shown under, requires MATH 114 and
+    ESCI 380 requires MATH 124. ESCI 482 requires ESCI 380 and MATH 499
+    requires ENRG 380; ESCI 490 requires both of those."""
     def row(op, subject, num):
         return [op, "", "", "", subject, num, "", "C-", ""]
 
@@ -66,14 +67,15 @@ def uneven(tmp_path):
         return {"term": "202720", "co": [], "pre": [
             row("And" if i else "", *r) for i, r in enumerate(rows)]}
     reqs = {
-        "ENRG 380": needs(("Mathematics", "124")),
+        "ENRG 380": needs(("Mathematics", "114")),
+        "ESCI 380": needs(("Mathematics", "124")),
         "ESCI 482": needs(("Environmental Sciences", "380")),
         "MATH 499": needs(("Energy", "380")),
         "ESCI 490": needs(("Environmental Sciences", "482"), ("Mathematics", "499")),
     }
     names = {"ENRG": "Energy", "ESCI": "Environmental Sciences", "MATH": "Mathematics"}
     descs = {"ENRG 380": "Also offered as ESCI 380.", "ESCI 380": "Also offered as ENRG 380."}
-    keys = ["MATH 124", "ENRG 380", "ESCI 380", "ESCI 482", "MATH 499", "ESCI 490"]
+    keys = ["MATH 114", "MATH 124", "ENRG 380", "ESCI 380", "ESCI 482", "MATH 499", "ESCI 490"]
     courses = {k: make_course(k, title=k, subj_desc=names[k.split()[0]], desc=descs.get(k, ""))
                for k in keys}
     link_courses(courses)
@@ -88,11 +90,20 @@ def tree_of(site, slug, name):
 
 
 def test_a_merged_entry_has_every_codes_prerequisites(uneven):
-    """ESCI 380 lists none, so the branch under it comes from ENRG 380, and the
-    entry says whose requirement it is."""
+    """The merged entry unfolds to both codes' prerequisites and says whose
+    each one is."""
     tree = tree_of(uneven, "ESCI-482", "Prerequisite tree")
-    assert 'id="pre-MATH-124"' in tree
-    assert "ENRG 380 / ESCI 380 ENRG 380 ENRG 380 requires MATH 124" in plain(tree)
+    assert 'id="pre-MATH-114"' in tree and 'id="pre-MATH-124"' in tree
+    assert "ENRG 380 requires MATH 114" in plain(tree)
+    assert "ESCI 380 requires MATH 124" in plain(tree)
+
+
+@pytest.mark.parametrize("slug, own, other", [
+    ("ENRG-380", "MATH-114", "MATH-124"), ("ESCI-380", "MATH-124", "MATH-114")])
+def test_a_courses_own_tree_has_only_its_own_prerequisites(uneven, slug, own, other):
+    tree = tree_of(uneven, slug, "Prerequisite tree")
+    assert f'id="pre-{own}"' in tree
+    assert other not in tree
 
 
 def test_what_it_leads_to_converges_across_codes(uneven):
