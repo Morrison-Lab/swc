@@ -74,14 +74,14 @@ jobs:
           if [ -z "$names" ]; then echo "No archive on the release yet"; exit 0; fi
           # Names start with the time they were packed, so they sort by age.
           # An archive that cannot be read falls back to the one before it.
-          for name in $(sort -r <<< "$names"); do
+          while read -r name; do
             if gh release download section-history -R "$GITHUB_REPOSITORY" \
                 --pattern "$name" --dir "$RUNNER_TEMP" --clobber &&
                 python3 scraper/history.py unpack "$RUNNER_TEMP/$name"; then
               exit 0
             fi
             echo "::warning::could not restore $name; trying the archive before it"
-          done
+          done < <(sort -r <<< "$names")
           echo "::error::no archive on the section-history release could be read"
           exit 1
       - name: Download from Banner
