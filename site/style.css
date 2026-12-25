@@ -184,6 +184,8 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
 table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
 td.wrap-ok { white-space: normal; }
+/* Stacked links, such as two instructors, stay far enough apart to tap (WCAG 2.5.8). */
+td a:has(+ br), td br + a { display: inline-block; line-height: 24px; }
 th { color: var(--muted); font-weight: 600; }
 /* Instructor pages: sortable headings and the combine checkboxes (sections.js). */
 th button.sort { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

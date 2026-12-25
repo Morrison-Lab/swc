@@ -25,6 +25,8 @@ In Playwright, route `cdn.jsdelivr.net` to local copies of the pinned files
 
 `tests.yml` compiles the scripts, runs `python3 -m pytest tests`, and builds the index from the committed data.
 A change to what a parser returns needs a test there that fails without it.
+`accessibility.yml` runs `tests/accessibility.py`: axe-core on a small made-up copy of the site, in every theme.
+A new kind of page or control needs a line in its `VIEWS`.
 `course-explorer.yml` refreshes the data from Banner daily and publishes `site/`
 to GitHub Pages.
 The rest are thin callers of reusable workflows in
