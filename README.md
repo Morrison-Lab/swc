@@ -70,6 +70,7 @@ so each successful run on `main` also saves every term, and the requisites, in o
 The next run starts by adding any term the cache lacks from the newest archive (`scraper/history.py`),
 so an evicted cache does not send the scraper back to Banner for past terms.
 For requisites it takes, course by course, the newer of the archive's copy and the committed one.
+So deleting a course from the committed file does not remove it: correct its entry and give it today's `fetched` date instead.
 A run that fails saves neither, so repeat a hand-started `since` run that failed.
 To drop terms older than the default window, delete the `course-raw-` caches and every archive on the release;
 the next run then downloads the window again.

@@ -104,9 +104,15 @@ def test_requisites_take_the_newer_copy_course_by_course(tmp_path):
     assert got["MATH 5"]["note"] == "seed"  # neither has a date: git wins
 
 
-def test_requisites_that_are_not_requisites_are_refused(tmp_path):
+@pytest.mark.parametrize("bad", [
+    '[]', '{"pre": [], "co": []}', '{"term": "202720", "pre": []}',
+    '{"term": "202720", "pre": ["x"], "co": []}',
+    '{"term": "202720", "pre": [], "co": [], "fetched": "2999-01-01"}',
+    '{"term": "202720", "pre": [], "co": [], "fetched": "soon"}',
+])
+def test_requisites_that_are_not_requisites_are_refused(tmp_path, bad):
     write_terms(tmp_path / "old" / "sections", t202640="[]")
-    (tmp_path / "old" / "requisites.json").write_text('{"MATH 1": []}')
+    (tmp_path / "old" / "requisites.json").write_text(f'{{"MATH 1": {bad}}}')
     history.pack(tmp_path / "a.tar.gz", tmp_path / "old" / "sections")
     seed = reqs(tmp_path / "new", MATH_1={})
     before = seed.read_text()

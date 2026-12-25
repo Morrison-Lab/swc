@@ -306,6 +306,9 @@ def scrape_catalog(args, terms: list[dict]) -> None:
     dump_json(desc_path, dict(sorted(descs.items())))
 
 
+MAX_FAILURES = 5  # in a row, before scrape_requisites() stops looking up courses again
+
+
 def scrape_requisites(args, terms: list[dict]) -> None:
     """Fetch prerequisites and corequisites for courses that lack them, then
     look up again the `--refresh-oldest` courses checked longest ago.
@@ -317,7 +320,11 @@ def scrape_requisites(args, terms: list[dict]) -> None:
 
     Each entry's "fetched" is the day Banner gave it. A lookup that fails
     keeps the old entry and records the day as "tried", so a course that
-    always fails cannot hold up the others.
+    always fails cannot hold up the others. The second lookups stop after
+    MAX_FAILURES failures in a row, because Banner is then likely down and
+    each failure takes a minute of retries. They are discarded if over half of
+    the courses that had requisites now have none, since that more likely
+    means a changed page than a changed catalog.
     """
     when = {}  # course -> term to look it up in
     for path in sorted(SECTIONS.glob("*.json")):  # oldest first
@@ -339,16 +346,27 @@ def scrape_requisites(args, terms: list[dict]) -> None:
                  if k in reqs and (t == newest or t != reqs[k].get("term"))]
         again.sort(key=lambda k: (max(reqs[k].get("fetched", ""), reqs[k].get("tried", "")), k))
         todo += [(when[k], k) for k in again[:args.refresh_oldest]]
+    old = {}  # the entries looked up again, as they were
+    failures = 0
     today = date.today().isoformat()
     b, selected = Banner(args.delay), None
     for i, (term, key) in enumerate(todo, 1):
         subj, num = key.rsplit(" ", 1)  # some subjects have spaces ("I T")
+        if key in reqs and failures >= MAX_FAILURES:
+            print(f"::warning::{failures} requisite lookups failed in a row; "
+                  f"left {len(todo) - i + 1} for another run")
+            break
         try:
             if term != selected:
                 b.select_term(term, "courseSearch")
                 selected = term
-            reqs[key] = {**b.requisites(term, subj, num), "fetched": today}
+            new = {**b.requisites(term, subj, num), "fetched": today}
+            if key in reqs:
+                old[key] = reqs[key]
+            reqs[key] = new
+            failures = 0
         except RuntimeError as e:
+            failures += 1
             print(f"  {key}: {e}", file=sys.stderr)
             if key in reqs:
                 reqs[key]["tried"] = today
@@ -356,6 +374,12 @@ def scrape_requisites(args, terms: list[dict]) -> None:
         if i % 200 == 0:
             dump_json(req_path, dict(sorted(reqs.items())))
             print(f"  requisites {i}/{len(todo)}", file=sys.stderr)
+    had = [k for k, r in old.items() if r["pre"] or r["co"]]
+    lost = [k for k in had if not (reqs[k]["pre"] or reqs[k]["co"])]
+    if len(had) >= 10 and len(lost) > len(had) / 2:
+        print(f"::warning::{len(lost)} of {len(had)} courses with requisites came back with none; "
+              "kept the old ones. Check that the scraper still reads Banner's page.")
+        reqs.update({k: {**r, "tried": today} for k, r in old.items()})
     dump_json(req_path, dict(sorted(reqs.items())))
 
 

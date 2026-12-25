@@ -29,6 +29,7 @@ import json
 import re
 import sys
 import tarfile
+from datetime import date, timedelta
 from pathlib import Path
 
 SECTIONS = Path(__file__).resolve().parent.parent / "data" / "raw" / "sections"
@@ -58,12 +59,29 @@ def pack(archive: Path, sections: Path = SECTIONS) -> list[str]:
     return [p.stem for p in terms]
 
 
+def is_requisites(r) -> bool:
+    """Whether `r` has the shape scrape_requisites() writes."""
+    return (isinstance(r, dict) and TERM_FILE.fullmatch(f"{r.get('term')}.json") is not None
+            and all(isinstance(r.get(k), list) and
+                    all(isinstance(row, list) and all(isinstance(c, str) for c in row) for row in r[k])
+                    for k in ("pre", "co"))
+            and all(is_past_day(r[k]) for k in ("fetched", "tried") if k in r))
+
+
+def is_past_day(value) -> bool:
+    """A day after tomorrow would beat every later refresh. (Tomorrow is
+    allowed, for a computer in another time zone.)"""
+    try:
+        return date.fromisoformat(value) <= date.today() + timedelta(days=1)
+    except (TypeError, ValueError):
+        return False
+
+
 def merge_requisites(data: bytes, path: Path, source: str) -> int:
     """Put the entries of `data` that are newer than those in `path`, or
     missing from it, into `path`; returns how many."""
     saved = json.loads(data)
-    if not (isinstance(saved, dict) and
-            all(isinstance(r, dict) and isinstance(r.get("pre"), list) for r in saved.values())):
+    if not (isinstance(saved, dict) and all(map(is_requisites, saved.values()))):
         sys.exit(f"{source}: {REQUISITES} does not hold requisites")
     here = json.loads(path.read_text()) if path.exists() else {}
 
