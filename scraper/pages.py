@@ -255,8 +255,13 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
         """The courses `k`'s prerequisites name, once each, in Banner's order."""
         return list(dict.fromkeys(t["id"] for t in by_id[k]["pre"] if "id" in t and t["id"] != k))
 
+    def twins(k: str) -> list[str]:
+        """The codes `k` is cross-listed under (requisites.py), itself included."""
+        return by_id[k].get("twins") or [k]
+
     def graph_ids(c: dict) -> bool:
         return bool(pre_ids(c["id"]) or c["requiredBy"])
+
     course_slug = unique_slugs([c["id"] for c in courses], lower=False)
     instr_slug = unique_slugs(taught, lower=True)
 
@@ -310,12 +315,41 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
                  f'<a href="{e(TEXTBOOKS_URL)}">Textbooks (WWU Bookstore)</a>']
         parts.append(f'    <p class="links">{"".join(links)}</p>')
         page_link = lambda k: course_link(by_id[k])  # noqa: E731
-        titled = lambda k: f'{page_link(k)} <small>{e(by_id[k]["title"])}</small>'  # noqa: E731
+
+        # In the trees, cross-listed codes are one entry, under the first of
+        # them (this page's own code for its own course), so that branches
+        # reaching different codes of one course converge.
+        def node(k: str, root: str = c["id"]) -> str:
+            return root if root in twins(k) else twins(k)[0]
+
+        def codes(k: str, root: str = c["id"]) -> list[str]:
+            return [k] if k == root else twins(k)
+
+        def nodes(ids, k: str) -> list[str]:
+            return [n for n in dict.fromkeys(node(x) for x in ids) if n != k]
+
+        def needed(k: str) -> list[str]:
+            return nodes((x for code in codes(k) for x in pre_ids(code)), k)
+
+        def leads(k: str) -> list[str]:
+            return nodes(by_id[k]["requiredBy"], k)
+
+        def named(k: str) -> str:
+            return " / ".join(page_link(x) for x in codes(k))
+
+        def titled(k: str) -> str:
+            return f'{named(k)} <small>{e(by_id[k]["title"])}</small>'
+
         # In the prerequisite tree, each course also says how its own
         # prerequisites combine, since its branch lists them without and/or.
-        needs = lambda k: titled(k) + (  # noqa: E731
-            f'<br><small>requires {requisite_text(by_id[k]["pre"], e)}</small>'
-            if by_id[k]["pre"] else "")
+        def needs(k: str) -> str:
+            texts = {x: requisite_text(by_id[x]["pre"], e) for x in codes(k)}
+            if len(set(texts.values())) == 1:
+                said = [f"requires {texts[k]}"] if texts[k] else []
+            else:
+                said = [f"{e(x)} requires {t}" for x, t in texts.items() if t]
+            return titled(k) + "".join(f"<br><small>{t}</small>" for t in said)
+
         req_term = term_names.get(c["preTerm"]) or c["preTerm"]
         parts.append("    <h2>Prerequisites</h2>")
         if c["pre"]:
@@ -324,7 +358,7 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
                          f'<p><small>Each course\'s own prerequisites, down to the first courses in the chain. '
                          f'Click a course\'s arrow to fold or unfold its branch. A course that several '
                          f'branches need is listed in full once, where it is first reached, and linked from the others.</small></p>'
-                         f'{tree(c["id"], pre_ids, needs, page_link, TREE_DEPTH, titled, anchor="pre", also="also a prerequisite for")}</details>')
+                         f'{tree(c["id"], needed, needs, named, TREE_DEPTH, titled, anchor="pre", also="also a prerequisite for")}</details>')
         else:
             parts.append(f'    <p class="no-reqs">{"None that Banner enforces." if c["preTerm"] else "Not downloaded from Banner yet."}</p>')
         if c["co"]:
@@ -333,15 +367,20 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
         if req_term:
             parts.append(f'    <p><small>From Banner\'s catalog for {e(req_term)}. Banner lists only the requisites it enforces, '
                          'so check the catalog entry too.</small></p>')
+
+        def as_code(k: str, via: dict = c.get("requiredAs", {})) -> str:
+            """" (as EECE 346)" for a course that names only another code."""
+            return f' <small>(as {e(", ".join(via[k]))})</small>' if k in via else ""
+
         parts.append(f'    <h2>Required by ({len(c["requiredBy"])})</h2>')
         if c["requiredBy"]:
-            parts.append(f'    <p class="reqs">{", ".join(page_link(k) for k in c["requiredBy"])}</p>')
+            parts.append(f'    <p class="reqs">{", ".join(page_link(k) + as_code(k) for k in c["requiredBy"])}</p>')
             parts.append(f'    <details class="req-tree"><summary>What it leads to</summary>'
                          f'<p><small>Courses that list it as a prerequisite, then the courses that list those, out to {LEADS_DEPTH} steps away. '
                          f'Where branches converge, a course is listed in full once, under the last of its '
                          f'prerequisites to arrive, with the others it also requires named beneath it. '
                          f'Click a course\'s arrow to unfold its branch.</small></p>'
-                         f'{tree(c["id"], lambda k: by_id[k]["requiredBy"], titled, page_link, LEADS_DEPTH, anchor="post", also="also requires", converge=True, open_levels=0, count="leads to {}")}</details>')
+                         f'{tree(c["id"], leads, titled, named, LEADS_DEPTH, anchor="post", also="also requires", converge=True, open_levels=0, count="leads to {}")}</details>')
         else:
             parts.append('    <p class="no-reqs">No course lists it as a prerequisite.</p>')
         if graph_ids(c):
@@ -455,9 +494,11 @@ def write_pages(data: dict, site: Path) -> tuple[dict[str, str], dict[str, str]]
 
     # ---------- requisite graph ----------
     # What reqs.js draws: each course's title, page and the courses on either
-    # side of it, for every course with any.
-    graph = {c["id"]: [c["title"], course_slug[c["id"]], pre_ids(c["id"]), c["requiredBy"]]
-             for c in courses if graph_ids(c)}
+    # side of it, for every course with any, and for a cross-listed one its
+    # twins, which the graph draws as one.
+    graph = {c["id"]: [c["title"], course_slug[c["id"]], pre_ids(c["id"]), c["requiredBy"],
+                       *([c["twins"]] if "twins" in c else [])]
+             for c in courses if any(graph_ids(by_id[k]) for k in twins(c["id"]))}
     (site / "data").mkdir(parents=True, exist_ok=True)
     (site / "data" / "graph.json").write_text(
         json.dumps(graph, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

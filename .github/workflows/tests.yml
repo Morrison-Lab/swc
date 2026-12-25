@@ -1,5 +1,6 @@
-# Offline checks: compile the scraper and build scripts, then build the site
-# index from the committed seed data and syllabi.csv. No network calls.
+# Offline checks: compile the scraper and build scripts, run the tests, then
+# build the site index from the committed seed data and syllabi.csv. No calls
+# to Banner or the department sites.
 name: Tests
 
 on:
@@ -25,6 +26,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile scripts
-        run: python3 -m py_compile scraper/scrape.py scraper/build.py scraper/pages.py scraper/requisites.py scraper/crosslist.py scraper/profiles.py
+        run: python3 -m compileall -q scraper
+      - run: pip install requests pytest
+      - name: Test the parsers
+        run: python3 -m pytest -q tests
       - name: Build the index from committed data
         run: python3 scraper/build.py

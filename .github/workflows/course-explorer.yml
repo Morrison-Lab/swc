@@ -53,6 +53,28 @@ jobs:
           path: data/raw/sections
           key: course-raw-${{ github.run_id }}
           restore-keys: course-raw-
+      # GitHub drops a cache unused for 7 days, so the terms are also kept in
+      # an archive on the section-history release (the save-history job
+      # below). It fills in whatever the cache lacks, before the download
+      # step decides which terms are missing.
+      - name: Restore terms the cache lacks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! name=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/section-history" \
+              --jq '[.assets[] | select(.state == "uploaded" and (.name | startswith("sections-")))]
+                    | sort_by(.created_at) | last | .name // ""' 2> "$RUNNER_TEMP/err"); then
+            if grep -q "HTTP 404" "$RUNNER_TEMP/err"; then
+              echo "No section-history release yet"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/err"
+            exit 1
+          fi
+          if [ -z "$name" ]; then echo "No archive on the release yet"; exit 0; fi
+          gh release download section-history -R "$GITHUB_REPOSITORY" \
+            --pattern "$name" --dir "$RUNNER_TEMP"
+          python3 scraper/history.py unpack "$RUNNER_TEMP/$name"
       - name: Download from Banner
         env:
           SINCE: ${{ inputs.since }}
@@ -65,6 +87,13 @@ jobs:
           # new courses; the cap keeps a large backfill (an older --since)
           # inside the job's time limit. Refresh the seed locally instead.
           python3 scraper/scrape.py --max-requisites 1500 "${args[@]}"
+      - name: Pack the section history
+        run: python3 scraper/history.py pack "$RUNNER_TEMP/sections-$GITHUB_RUN_ID.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: section-history
+          path: ${{ runner.temp }}/sections-${{ github.run_id }}.tar.gz
+          retention-days: 7
       # Instructors' profile pages change slowly, so the department sites are
       # read weekly (and on manual or push runs); other runs reuse the newest
       # cached list, or the committed seed. A separate cache, because adding a
@@ -85,6 +114,34 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
+
+  # Uploads the new archive before deleting old ones, and keeps the last
+  # three, so the release always holds a complete one. A separate job, so the
+  # one that runs the scraper never holds a token that can write.
+  save-history:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: section-history
+      - name: Save the archive on the section-history release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view section-history > /dev/null 2>&1 ||
+            gh release create section-history --latest=false --title "Section history" \
+              --notes "Every downloaded term, one JSON file each. Written by course-explorer.yml."
+          # --clobber, for a re-run of this job.
+          gh release upload section-history sections-*.tar.gz --clobber
+          gh release view section-history --json assets \
+            --jq '[.assets[] | select(.name | startswith("sections-"))]
+                  | sort_by(.createdAt) | reverse | .[3:][] | .name' |
+            while read -r old; do gh release delete-asset section-history "$old" --yes; done
 
   deploy:
     needs: build

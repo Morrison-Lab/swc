@@ -1,0 +1,82 @@
+{
+  "ANTH 301": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Anthropology", "201", "Undergraduate", "C-", ""],
+      ["Or", "(", "", "", "Honors", "203", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Honors", "253", "Undergraduate", "C-", ")"]
+    ],
+    "co": []
+  },
+  "ASTR 397": {
+    "term": "202720",
+    "pre": [],
+    "co": [["Astronomy", "316", "Stars and Galaxies"]]
+  },
+  "AHE 571": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Adult and Higher Ed", "501", "Graduate", "C", ""]
+    ],
+    "co": []
+  },
+  "CSCI 241": {
+    "term": "202620",
+    "pre": [
+      ["", "", "", "", "Computer Science", "145", "Undergraduate", "C-", ""],
+      ["And", "(", "", "", "Mathematics", "124", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Mathematics", "134", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Mathematics", "157", "Undergraduate", "C-", ""],
+      ["Or", "", "Calculus AB AP Exam (AP66)", "3", "", "", "", "", ""],
+      ["Or", "", "Calculus BC AP Exam (AP68)", "3", "", "", "", "", ""],
+      ["Or", "", "Calc AB Subscore AP Exm (AP69)", "3", "", "", "", "", ")"]
+    ],
+    "co": []
+  },
+  "CSCI 530": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Computer Science", "430", "", "", ""]
+    ],
+    "co": []
+  },
+  "EECE 346": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Mathematics", "204", "Undergraduate", "C-", ""],
+      ["And", "(", "", "", "Mathematics", "224", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Mathematics", "225", "Undergraduate", "C-", ")"],
+      ["And", "", "", "", "Electrical & Computer Engineer", "310", "Undergraduate", "C-", ""]
+    ],
+    "co": []
+  },
+  "EECE 360": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Physics", "163", "Undergraduate", "C-", ""],
+      ["And", "(", "", "", "Mathematics", "346", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Electrical & Computer Engineer", "346", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Electrical & Computer Engineer", "397E", "Undergraduate", "C-", ")"],
+      ["And", "", "", "", "Electrical & Computer Engineer", "311", "Undergraduate", "C-", ""]
+    ],
+    "co": []
+  },
+  "EECE 512": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Electrical & Computer Engineer", "346", "Undergraduate", "C-", ""],
+      ["And", "", "", "", "Electrical & Computer Engineer", "501", "Graduate", "C-", ""]
+    ],
+    "co": []
+  },
+  "MATH 346": {
+    "term": "202720",
+    "pre": [
+      ["", "", "", "", "Mathematics", "204", "Undergraduate", "C-", ""],
+      ["And", "(", "", "", "Mathematics", "224", "Undergraduate", "C-", ""],
+      ["Or", "", "", "", "Mathematics", "225", "Undergraduate", "C-", ")"],
+      ["And", "", "", "", "Electrical & Computer Engineer", "310", "Undergraduate", "C-", ""]
+    ],
+    "co": []
+  }
+}

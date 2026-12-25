@@ -83,7 +83,9 @@
     if (c.co.length) out.push(`<h3>Corequisites</h3><p class="reqs">${c.co.map(reqLink).join(", ")}</p>`);
     if (c.requiredBy.length) {
       const n = c.requiredBy.length;
-      out.push(`<p class="reqs">Required by ${n} course${n === 1 ? "" : "s"}: ${c.requiredBy.map((id) => reqLink({ id })).join(", ")}</p>`);
+      // A course that names only another of this one's cross-listed codes.
+      const asCode = (id) => (c.requiredAs?.[id] ? ` <small>(as ${esc(c.requiredAs[id].join(", "))})</small>` : "");
+      out.push(`<p class="reqs">Required by ${n} course${n === 1 ? "" : "s"}: ${c.requiredBy.map((id) => reqLink({ id }) + asCode(id)).join(", ")}</p>`);
     }
     return out.join("");
   }
