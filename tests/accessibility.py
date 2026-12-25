@@ -102,6 +102,9 @@ VIEWS = [  # name, address, what to wait for, what to do then
 ]
 
 
+GRAPHS = ("a course page", "a course page with a long 'leads to' tree")
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -115,16 +118,23 @@ def check(base: str) -> list[str]:
             # Without the animations a colour could be measured mid-change.
             context = browser.new_context(viewport={"width": 1100, "height": 900}, reduced_motion="reduce")
             context.add_init_script(f"localStorage.setItem('mln-theme', '{theme}')")
-            axe = context.request.get(AXE_URL)
-            if not axe.ok:
+            for _ in range(3):  # a CDN error should not fail the check
+                axe = context.request.get(AXE_URL)
+                if axe.ok:
+                    break
+            else:
                 sys.exit(f"{AXE_URL}: HTTP {axe.status}")
             for name, path, ready, act in VIEWS:
                 page = context.new_page()
                 page.on("pageerror", lambda e, name=name: found.append(f"{name}: script error: {e}"))
                 page.goto(f"{base}/{path}")
                 page.wait_for_selector(ready, state="attached")
+                if page.evaluate("document.documentElement.dataset.theme") != theme:
+                    sys.exit(f"{name} did not open in the {theme} theme")
                 if act:
                     act(page)
+                if name in GRAPHS:  # the prerequisite graph's library loads late
+                    page.wait_for_selector("canvas", state="attached")
                 page.evaluate(axe.text())
                 result = page.evaluate("(tags) => axe.run(document, { runOnly: tags })", RULES)
                 if not result["passes"]:
