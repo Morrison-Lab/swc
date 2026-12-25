@@ -148,8 +148,25 @@
 
   function draw(box, g) {
     const root = box.dataset.course;
-    const pre = (k) => g[k]?.[2] || [];
-    const post = (k) => g[k]?.[3] || [];
+    // Cross-listed codes (g[k][4]) are one box, under the first of them, or
+    // under this page's own code for its own course.
+    const twins = (k) => g[k]?.[4] || [k];
+    const boxOf = (k) => (twins(k).includes(root) ? root : twins(k)[0]);
+    const codes = (k) => (k === root ? [k] : twins(k));
+    const boxes = (ids, k) => [...new Set(ids.map(boxOf))].filter((c) => c !== k);
+    const memo = (f) => {
+      const seen = new Map();
+      return (k) => {
+        if (!seen.has(k)) seen.set(k, f(k));
+        return seen.get(k);
+      };
+    };
+    const pre = memo((k) => boxes(codes(k).flatMap((c) => g[c]?.[2] || []), k));
+    const post = memo((k) => boxes(g[k]?.[3] || [], k));
+    const boxName = (k) => {
+      const all = codes(k);
+      return all.slice(0, 2).join(" / ") + (all.length > 2 ? " ..." : "");
+    };
     const info = box.querySelector(".graph-info");
     const container = box.querySelector(".graph-box");
     // The courses whose prerequisites (up) or followers (down) are unfolded.
@@ -215,7 +232,7 @@
         const title = clip(g[k]?.[0] || "", 34);
         return {
           group: "nodes",
-          data: { id: k, side: s, label: `${k}${hidden ? `  (+${hidden})` : ""}\n${title}` },
+          data: { id: k, side: s, label: `${boxName(k)}${hidden ? `  (+${hidden})` : ""}\n${title}` },
           classes: [s === "root" ? "root" : "", more ? "more" : ""].join(" ").trim(),
         };
       });
@@ -285,13 +302,14 @@
           : unshown(next) ? ` ${what} folded; click again to show.`
           : ` ${what} already shown through other branches.`;
       }
-      info.append(`${k}: ${g[k]?.[0] || ""}.${state} `);
-      const slug = g[k]?.[1];
-      if (slug && k !== root) {
+      info.append(`${codes(k).join(" / ")}: ${g[k]?.[0] || ""}.${state} `);
+      for (const code of k === root ? [] : codes(k)) {
+        const slug = g[code]?.[1];
+        if (!slug) continue;
         const a = document.createElement("a");
         a.href = `${encodeURIComponent(slug)}.html`;
-        a.textContent = `Open ${k}`;
-        info.append(a);
+        a.textContent = `Open ${code}`;
+        info.append(a, " ");
       }
     }
 

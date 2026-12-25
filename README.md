@@ -18,8 +18,9 @@ and see every section of a course in the loaded terms, with its instructor, meet
 WWU retired its TimeTable/ClassFinder on 2025-10-07; Browse Classes replaced it.
 
 By default the scraper starts from Winter fifteen calendar years before this one (Winter 2011
-in 2026), set by `HISTORY_YEARS` in `scraper/scrape.py`. Terms already downloaded stay in the
-cache, so the history grows from there rather than rolling forward.
+in 2026), set by `HISTORY_YEARS` in `scraper/scrape.py`.
+That is only where a download starts: terms already downloaded are kept, including older ones loaded by hand,
+so the history grows rather than rolling forward.
 Earlier terms are one flag away (`--since 200510`, or `--all-terms` for everything since 2002).
 Past terms are downloaded once and then kept; the newest six are refreshed on every run.
 
@@ -59,9 +60,14 @@ It needs **Settings > Pages > Source: GitHub Actions** turned on once.
 Run it by hand from the Actions tab, optionally with a `since` term code to load more history.
 
 Downloaded terms carry over between runs in the Actions cache, not in git.
-If that cache is evicted (GitHub drops caches unused for 7 days),
-the next run downloads the fifteen years again, and terms older than that loaded by hand drop off the site
-until a run with that `since` is repeated.
+GitHub drops caches unused for 7 days,
+so each successful run on `main` also saves every term in one archive on the
+[`section-history` release](https://github.com/Morrison-Lab/swc/releases/tag/section-history), which keeps the last three.
+The next run starts by adding any term the cache lacks from the newest archive (`scraper/history.py`),
+so an evicted cache does not send the scraper back to Banner for past terms.
+A run that fails saves neither, so repeat a hand-started `since` run that failed.
+To drop terms older than the default window, delete the `course-raw-` caches and every archive on the release;
+the next run then downloads the window again.
 If a term's new download has under half the sections of the cached copy,
 the scraper keeps the old copy, finishes the other terms, and then fails the run,
 so a truncated schedule is never published.
@@ -101,12 +107,14 @@ a suggestion becomes a row here once someone checks the page.
 
 - [`scraper/scrape.py`](scraper/scrape.py): downloads from Banner into `data/raw/`
 - [`scraper/build.py`](scraper/build.py): merges sections, catalog, descriptions, requisites and syllabi into one index
-- [`scraper/requisites.py`](scraper/requisites.py): turns Banner's prerequisite and corequisite rows into course links, and finds the courses that require each course
+- [`scraper/requisites.py`](scraper/requisites.py): turns Banner's prerequisite and corequisite rows into course links, and finds the courses that require each course, under any of its cross-listed codes at the same level (EECE 512 requires EECE 346, so MATH 346 lists it too)
 - [`scraper/profiles.py`](scraper/profiles.py): finds instructors' profile pages on the department websites, as name and link pairs in the committed seed `data/raw/profiles.json`; `build.py` links an instructor page to the profile whose name matches (a short first name such as Tim matches Timothy only on the instructor's own department site), and of several matching pages picks the one on the site where most of the instructor's subject colleagues have theirs, so a department page wins over a research center's
+- [`scraper/history.py`](scraper/history.py): packs the downloaded terms into the archive on the `section-history` release, and unpacks the ones a run lacks
 - [`scraper/crosslist.py`](scraper/crosslist.py): links the codes one course is listed under, cross-listed (ENRG 482 and ESCI 482) or taught at two levels (GEOL 497T and 597T), from Banner's cross-list groups and sections that share an instructor and meeting times; search shows each such course once, and its card and page say where else it is listed
 - [`scraper/pages.py`](scraper/pages.py): writes a static page per course (its prerequisites and corequisites, the courses that require it, each as a list, a foldable tree and a graph, every section it has had in the listed terms, and who taught it) and per instructor (every section they taught in those terms, in one table that `site/sections.js` sorts by any column and can combine over terms and/or courses, and a link to their WWU profile when `profiles.py` found one), plus an instructor list;
   instructors are matched by the name Banner shows;
-  it also writes `site/data/graph.json`, each course's title, page and the courses on either side of it, for the graph
+  it also writes `site/data/graph.json`, each course's title, page, the courses on either side of it and its cross-listed codes, for the graph
+- [`tests/`](tests/): offline tests of the scripts above; run `python3 -m pytest tests` (needs `pip install pytest requests`)
 - [`site/`](site/): static page (`index.html`, `app.js`, `style.css`) searching the index in the browser with [MiniSearch](https://lucaong.github.io/minisearch/);
   `multiselect.js`, the checkbox dropdowns for the filters (picks within one filter match any of them, Attribute can be switched to match all, and the filters combine);
   `theme.js`, the lab sites' Light / Off-white / Parchment / Dark theme menu (the choice is shared with them under `mln-theme`);

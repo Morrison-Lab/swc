@@ -76,8 +76,8 @@ def match_profiles(taught: dict[str, Counter], profiles: list[list[str]]) -> dic
 
     `taught` counts each instructor's sections by subject. A profile matches
     when its name starts with the instructor's first name and ends with their
-    whole last name, ignoring degrees and middle names: 'Noguchi, Kimihiro' is
-    'Kimihiro Noguchi, PhD'.
+    whole last name, ignoring middle names: 'Noguchi, Kimihiro' is 'Kimihiro
+    Noguchi' (profiles.py has already dropped the ', PhD').
 
     Many people have pages on several sites: their department's, and a
     research center's or a college office's (Todd Morton is on eece.wwu.edu
@@ -112,7 +112,7 @@ def match_profiles(taught: dict[str, Counter], profiles: list[list[str]]) -> dic
             votes[subj].update({profile_site(u) for u in urls})
 
     # Banner often shows a short first name where the department page has
-    # the full one: 'Fitzpatrick, Tim' is 'Timothy Fitzpatrick, MM' on
+    # the full one: 'Fitzpatrick, Tim' is 'Timothy Fitzpatrick' on
     # cfpa.wwu.edu. Accept one name starting with the other only on the site
     # of the instructor's own department (their most-taught subject's), and
     # only when one person there fits.
