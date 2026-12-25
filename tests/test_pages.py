@@ -111,7 +111,16 @@ def test_what_it_leads_to_converges_across_codes(uneven):
     tree = tree_of(uneven, "MATH-124", "What it leads to")
     assert tree.count('id="post-ENRG-380"') == 1
     assert "post-ESCI-380" not in tree
-    assert "leads to 2" in plain(tree)
+    assert "What MATH 124 leads to" not in plain(tree)  # the page's own course
+    assert "What ENRG 380 leads to (2)" in plain(tree)
+
+
+def test_no_link_sits_inside_a_summary(site):
+    """A screen reader may not offer a link inside a summary, and a click on
+    it would compete with the fold."""
+    for path in (site / "course").glob("*.html"):
+        for summary in re.findall(r"<summary>(.*?)</summary>", path.read_text(), re.S):
+            assert "<a " not in summary, f"{path.name}: {summary}"
 
 
 def test_graph_keeps_a_twin_with_no_links_of_its_own(tmp_path):

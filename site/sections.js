@@ -161,6 +161,8 @@
         sortDir = i === sortCol ? -sortDir : 1;
         sortCol = i;
         render();
+        // render() replaced the focused button; give focus to its replacement.
+        thead.rows[0].cells[i].querySelector("button").focus();
       });
     });
   }
